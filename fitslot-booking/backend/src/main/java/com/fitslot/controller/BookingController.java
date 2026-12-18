@@ -1,6 +1,7 @@
 package com.fitslot.controller;
 
 import com.fitslot.dto.CreateBookingRequest;
+import com.fitslot.dto.RescheduleBookingRequest;
 import com.fitslot.model.Booking;
 import com.fitslot.service.BookingService;
 import java.util.List;
@@ -25,6 +26,11 @@ public class BookingController {
     return Map.of("bookings", bookingService.listBookings(status, category));
   }
 
+  @GetMapping("/{id}")
+  public Map<String, Object> getBookingDetail(@PathVariable Long id) {
+    return bookingService.getBookingDetail(id);
+  }
+
   @PostMapping
   public ResponseEntity<Map<String, Booking>> createBooking(@RequestBody CreateBookingRequest request) {
     Booking created = bookingService.createBooking(request);
@@ -34,5 +40,14 @@ public class BookingController {
   @PostMapping("/{id}/check-in")
   public Map<String, Booking> checkInBooking(@PathVariable Long id) {
     return Map.of("booking", bookingService.checkInBooking(id));
+  }
+
+  @PostMapping("/{id}/reschedule")
+  public Map<String, Object> rescheduleBooking(
+      @PathVariable Long id,
+      @RequestBody(required = false) RescheduleBookingRequest request) {
+    String newDate = request != null ? request.getNewDate() : null;
+    String newStartTime = request != null ? request.getNewStartTime() : null;
+    return bookingService.rescheduleBooking(id, newDate, newStartTime);
   }
 }

@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { checkInBooking, createBooking, fetchBookings, fetchHealth, fetchTrainers } from "./api/bookingsApi";
+import {
+  checkInBooking,
+  createBooking,
+  fetchBookingDetail,
+  fetchBookings,
+  fetchHealth,
+  fetchTrainers,
+  rescheduleBooking,
+} from "./api/bookingsApi";
 
 const INITIAL_FORM = {
   trainerId: "1",
@@ -29,6 +37,9 @@ export default function App() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [filters, setFilters] = useState({ status: "", category: "" });
   const [banner, setBanner] = useState(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [rescheduleForm, setRescheduleForm] = useState({ newDate: "", newStartTime: "" });
+  const [detailData, setDetailData] = useState(null);
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -67,9 +78,43 @@ export default function App() {
 
   async function handleCheckIn(bookingId) {
     try {
-      await checkInBooking(bookingId);
+      const data = await checkInBooking(bookingId);
       setBanner({ type: "ok", text: `Đã check-in buổi #${bookingId}` });
+      if (detailData && detailData.booking?.id === bookingId) {
+        setDetailData((prev) => (prev ? { ...prev, booking: data.booking } : prev));
+      }
       await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  function openReschedule(booking) {
+    setRescheduleTarget(booking);
+    setRescheduleForm({
+      newDate: booking.sessionDate,
+      newStartTime: booking.startTime,
+    });
+  }
+
+  async function handleReschedule(event) {
+    event.preventDefault();
+    if (!rescheduleTarget) return;
+    try {
+      const data = await rescheduleBooking(rescheduleTarget.id, rescheduleForm);
+      setBanner({ type: "ok", text: `Đã đổi lịch buổi #${data.booking.id} (phí ${money(data.fee)})` });
+      setRescheduleTarget(null);
+      setDetailData({ booking: data.booking, history: data.history });
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleViewHistory(bookingId) {
+    try {
+      const data = await fetchBookingDetail(bookingId);
+      setDetailData({ booking: data.booking, history: data.history });
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -81,6 +126,76 @@ export default function App() {
       <div className="meta">Quản lý đặt buổi tập với huấn luyện viên · Ngày hệ thống: {today}</div>
 
       {banner && <div className={`banner ${banner.type}`}>{banner.text}</div>}
+
+      {rescheduleTarget && (
+        <div className="card">
+          <h3>Đổi lịch buổi #{rescheduleTarget.id} · {rescheduleTarget.memberName}</h3>
+          <div className="meta">
+            HLV: {rescheduleTarget.trainer?.name} · Lịch hiện tại: {rescheduleTarget.sessionDate} {rescheduleTarget.startTime} - {rescheduleTarget.endTime}
+          </div>
+          <form className="inline-form" onSubmit={handleReschedule}>
+            <label>
+              Ngày mới{" "}
+              <input
+                type="date"
+                value={rescheduleForm.newDate}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, newDate: e.target.value })}
+              />
+            </label>
+            <label>
+              Giờ mới{" "}
+              <input
+                type="time"
+                step="1800"
+                value={rescheduleForm.newStartTime}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, newStartTime: e.target.value })}
+              />
+            </label>
+            <button type="submit">Xác nhận đổi lịch</button>
+            <button type="button" className="secondary" onClick={() => setRescheduleTarget(null)}>
+              Huỷ
+            </button>
+          </form>
+        </div>
+      )}
+
+      {detailData && (
+        <div className="card">
+          <div className="detail-header">
+            <h3>Lịch sử đổi lịch · Buổi #{detailData.booking.id}</h3>
+            <button type="button" className="secondary" onClick={() => setDetailData(null)}>
+              Đóng
+            </button>
+          </div>
+          <div className="meta">
+            Học viên: {detailData.booking.memberName} · HLV: {detailData.booking.trainer?.name} · Lịch hiện tại:{" "}
+            {detailData.booking.sessionDate} {detailData.booking.startTime} - {detailData.booking.endTime} · Số lần đổi:{" "}
+            {detailData.booking.rescheduleCount} · Tổng phí đổi lịch: {money(detailData.booking.rescheduleFee)}
+          </div>
+          {detailData.history.length === 0 ? (
+            <div className="meta">Chưa có lịch sử đổi lịch.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Lần</th><th>Lịch cũ</th><th>Lịch mới</th><th>Phí đổi lịch</th><th>Ngày thực hiện</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detailData.history.map((log, index) => (
+                  <tr key={log.id}>
+                    <td>{index + 1}</td>
+                    <td>{log.oldDate} {log.oldStartTime}</td>
+                    <td>{log.newDate} {log.newStartTime}</td>
+                    <td>{money(log.fee)}</td>
+                    <td>{log.createdAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <h3>Đặt buổi tập</h3>
@@ -107,6 +222,76 @@ export default function App() {
           <button type="submit">Đặt buổi</button>
         </form>
       </div>
+
+      {rescheduleTarget && (
+        <div className="card">
+          <h3>Đổi lịch buổi #{rescheduleTarget.id} · {rescheduleTarget.memberName}</h3>
+          <div className="meta">
+            HLV: {rescheduleTarget.trainer?.name} · Lịch hiện tại: {rescheduleTarget.sessionDate} {rescheduleTarget.startTime} - {rescheduleTarget.endTime}
+          </div>
+          <form className="inline-form" onSubmit={handleReschedule}>
+            <label>
+              Ngày mới{" "}
+              <input
+                type="date"
+                value={rescheduleForm.newDate}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, newDate: e.target.value })}
+              />
+            </label>
+            <label>
+              Giờ mới{" "}
+              <input
+                type="time"
+                step="1800"
+                value={rescheduleForm.newStartTime}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, newStartTime: e.target.value })}
+              />
+            </label>
+            <button type="submit">Xác nhận đổi lịch</button>
+            <button type="button" className="secondary" onClick={() => setRescheduleTarget(null)}>
+              Huỷ
+            </button>
+          </form>
+        </div>
+      )}
+
+      {detailData && (
+        <div className="card">
+          <div className="detail-header">
+            <h3>Lịch sử đổi lịch · Buổi #{detailData.booking.id}</h3>
+            <button type="button" className="secondary" onClick={() => setDetailData(null)}>
+              Đóng
+            </button>
+          </div>
+          <div className="meta">
+            Học viên: {detailData.booking.memberName} · HLV: {detailData.booking.trainer?.name} · Lịch hiện tại:{" "}
+            {detailData.booking.sessionDate} {detailData.booking.startTime} - {detailData.booking.endTime} · Số lần đổi:{" "}
+            {detailData.booking.rescheduleCount} · Tổng phí đổi lịch: {money(detailData.booking.rescheduleFee)}
+          </div>
+          {detailData.history.length === 0 ? (
+            <div className="meta">Chưa có lịch sử đổi lịch.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Lần</th><th>Lịch cũ</th><th>Lịch mới</th><th>Phí đổi lịch</th><th>Ngày thực hiện</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detailData.history.map((log, index) => (
+                  <tr key={log.id}>
+                    <td>{index + 1}</td>
+                    <td>{log.oldDate} {log.oldStartTime}</td>
+                    <td>{log.newDate} {log.newStartTime}</td>
+                    <td>{money(log.fee)}</td>
+                    <td>{log.createdAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="filter-row">
@@ -139,13 +324,30 @@ export default function App() {
                 <td>{booking.sessionDate}</td>
                 <td>{booking.startTime} - {booking.endTime}</td>
                 <td>{money(booking.price)}</td>
-                <td>{STATUS_LABELS[booking.status] || booking.status}</td>
                 <td>
-                  {booking.status === "BOOKED" && (
-                    <button type="button" onClick={() => handleCheckIn(booking.id)}>
-                      Check-in
-                    </button>
+                  <div>{STATUS_LABELS[booking.status] || booking.status}</div>
+                  {booking.rescheduleCount > 0 && (
+                    <div className="sub-meta">
+                      Đổi lịch: {booking.rescheduleCount} lần ({money(booking.rescheduleFee)})
+                    </div>
                   )}
+                </td>
+                <td>
+                  <div className="actions-cell">
+                    {booking.status === "BOOKED" && (
+                      <>
+                        <button type="button" onClick={() => handleCheckIn(booking.id)}>
+                          Check-in
+                        </button>
+                        <button type="button" className="secondary" onClick={() => openReschedule(booking)}>
+                          Đổi lịch
+                        </button>
+                      </>
+                    )}
+                    <button type="button" className="secondary" onClick={() => handleViewHistory(booking.id)}>
+                      Lịch sử
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
