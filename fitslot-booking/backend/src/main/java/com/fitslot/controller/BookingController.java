@@ -1,5 +1,6 @@
 package com.fitslot.controller;
 
+import com.fitslot.dto.CancelBookingRequest;
 import com.fitslot.dto.CreateBookingRequest;
 import com.fitslot.dto.RescheduleBookingRequest;
 import com.fitslot.model.Booking;
@@ -49,5 +50,13 @@ public class BookingController {
     String newDate = request != null ? request.getNewDate() : null;
     String newStartTime = request != null ? request.getNewStartTime() : null;
     return bookingService.rescheduleBooking(id, newDate, newStartTime);
+  }
+
+  @PostMapping("/{id}/cancel")
+  public Map<String, Booking> cancelBooking(
+      @PathVariable Long id,
+      @RequestBody(required = false) CancelBookingRequest request) {
+    String cancelledBy = request != null ? request.getCancelledBy() : null;
+    return Map.of("booking", bookingService.cancelBooking(id, cancelledBy));
   }
 }
