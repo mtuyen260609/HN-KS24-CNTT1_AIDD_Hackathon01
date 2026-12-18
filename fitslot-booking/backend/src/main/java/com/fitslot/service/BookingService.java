@@ -4,6 +4,7 @@ import com.fitslot.dto.CreateBookingRequest;
 import com.fitslot.exception.ApiException;
 import com.fitslot.model.Booking;
 import com.fitslot.model.BookingStatus;
+import com.fitslot.model.ClassCategory;
 import com.fitslot.model.Trainer;
 import com.fitslot.repository.BookingRepository;
 import com.fitslot.repository.TrainerRepository;
@@ -79,7 +80,7 @@ public class BookingService {
   }
 
   /** Sessions are listed by session date, then start time (earliest first), then id. */
-  public List<Booking> listBookings(String statusFilter) {
+  public List<Booking> listBookings(String statusFilter, String categoryFilter) {
     BookingStatus status = null;
     if (statusFilter != null && !statusFilter.isEmpty()) {
       try {
@@ -89,12 +90,42 @@ public class BookingService {
       }
     }
 
-    List<Booking> bookings = bookingRepository.findAllByOrderByStartTimeAscSessionDateAsc();
-    if (status != null) {
+    ClassCategory category = null;
+    if (categoryFilter != null && !categoryFilter.isEmpty()) {
+      try {
+        category = ClassCategory.valueOf(categoryFilter);
+      } catch (IllegalArgumentException ex) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid category filter");
+      }
+    }
+
+    List<Booking> bookings = bookingRepository.findAllByOrderBySessionDateAscStartTimeAscIdAsc();
+    if (status != null || category != null) {
       final BookingStatus targetStatus = status;
-      bookings = bookings.stream().filter(b -> b.getStatus() == targetStatus).toList();
+      final ClassCategory targetCategory = category;
+      bookings = bookings.stream()
+          .filter(b -> targetStatus == null || b.getStatus() == targetStatus)
+          .filter(b -> targetCategory == null || b.getTrainer().getCategory() == targetCategory)
+          .toList();
     }
     return bookings;
+  }
+
+  private Booking findBooking(Long bookingId) {
+    return bookingRepository.findById(bookingId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Booking not found"));
+  }
+
+  public Booking checkInBooking(Long bookingId) {
+    Booking booking = findBooking(bookingId);
+    if (booking.getStatus() != BookingStatus.BOOKED) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only BOOKED sessions can be checked in");
+    }
+    if (!booking.getSessionDate().equals(getToday())) {
+      throw new ApiException(HttpStatus.CONFLICT, "Check-in is only allowed on the session date");
+    }
+    booking.setStatus(BookingStatus.CHECKED_IN);
+    return bookingRepository.save(booking);
   }
 
   private boolean trainerIsBusy(Trainer trainer, LocalDate date, LocalTime start) {
